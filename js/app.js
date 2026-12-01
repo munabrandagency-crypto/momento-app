@@ -178,12 +178,12 @@
     S.view = 'list';
     if (filter) S.listFilter = filter;
     $('home').hidden = true;
-    $('list').hidden = false;
+    $('guestList').hidden = false;
     renderList();
   }
 
   function closeList() {
-    $('list').hidden = true;
+    $('guestList').hidden = true;
     $('lq').value = '';
     showHome();
   }
@@ -194,7 +194,7 @@
     $('nAll').textContent = S.guests.length;
     $('nIn').textContent = inList.length;
     $('nOut').textContent = S.guests.length - inList.length;
-    document.querySelectorAll('#list .tab').forEach(function (b) {
+    document.querySelectorAll('#guestList .tab').forEach(function (b) {
       b.classList.toggle('on', b.dataset.f === f);
       b.setAttribute('aria-selected', b.dataset.f === f);
     });
@@ -227,7 +227,7 @@
   function showHome() {
     S.view = 'home';
     $('home').hidden = false;
-    $('list').hidden = true;
+    $('guestList').hidden = true;
     $('scanner').hidden = true;
     $('sheet').hidden = true;
   }
@@ -496,7 +496,7 @@
   $('btnList').onclick = function () { openList(); };
   $('count').onclick = function () { openList(); };
   $('listClose').onclick = closeList;
-  document.querySelectorAll('#list .tab').forEach(function (b) {
+  document.querySelectorAll('#guestList .tab').forEach(function (b) {
     b.onclick = function () { S.listFilter = b.dataset.f; renderList(); $('listBox').scrollTop = 0; };
   });
   $('lq').addEventListener('input', renderList);
