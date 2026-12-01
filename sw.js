@@ -1,5 +1,6 @@
 /* Momento Scanner — service worker : l'application fonctionne sans internet */
-const VERSION = 'momento-v5';
+// À CHANGER À CHAQUE MISE À JOUR du site : les téléphones rechargent alors tous les fichiers d'un coup.
+const VERSION = 'momento-v6';
 const FILES = [
   './',
   'admin.html',
@@ -28,7 +29,11 @@ const FILES = [
   'manifest.webmanifest',
 ];
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload' : on télécharge la version du serveur, jamais une copie gardée par le navigateur,
+  // pour que toutes les pages et tous les programmes viennent de la même mise à jour.
+  e.waitUntil(caches.open(VERSION).then(function (c) {
+    return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
@@ -41,7 +46,7 @@ self.addEventListener('fetch', function (e) {
   e.respondWith(
     caches.open(VERSION).then(function (cache) {
       return cache.match(e.request, { ignoreSearch: true }).then(function (hit) {
-        const net = fetch(e.request).then(function (res) {
+        const net = fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (res) {
           if (res && res.ok) cache.put(e.request, res.clone());
           return res;
         }).catch(function () { return hit; });

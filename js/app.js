@@ -175,16 +175,18 @@
 
   /* ===================== Liste des invités ===================== */
   function openList(filter) {
+    // Page encore dans l'ancienne version (mise à jour en cours) : on recharge pour avoir la bonne
+    if (!$('guestList')) { location.reload(); return; }
     S.view = 'list';
     if (filter) S.listFilter = filter;
-    $('home').hidden = true;
-    $('guestList').hidden = false;
+    setHidden('home', true);
+    setHidden('guestList', false);
     renderList();
   }
 
   function closeList() {
-    $('guestList').hidden = true;
-    $('lq').value = '';
+    setHidden('guestList', true);
+    if ($('lq')) $('lq').value = '';
     showHome();
   }
 
@@ -224,12 +226,15 @@
     }).join('') + (rows.length > MAX ? '<div class="list-more">' + (rows.length - MAX) + ' autres : utilisez le filtre</div>' : '');
   }
 
+  /* Affiche ou masque un écran sans jamais planter, même si un élément manque */
+  function setHidden(id, v) { const el = $(id); if (el) el.hidden = v; }
+
   function showHome() {
     S.view = 'home';
-    $('home').hidden = false;
-    $('guestList').hidden = true;
-    $('scanner').hidden = true;
-    $('sheet').hidden = true;
+    setHidden('scanner', true);
+    setHidden('sheet', true);
+    setHidden('guestList', true);
+    setHidden('home', false);
   }
 
   function toast(msg, err) {
@@ -377,6 +382,7 @@
     S.scanning = false;
     S.view = 'home';
     if (S.stream) { S.stream.getTracks().forEach(function (t) { t.stop(); }); S.stream = null; }
+    S.torch = false; if ($('torch')) $('torch').classList.remove('on');
     showHome();
   }
 
@@ -433,11 +439,18 @@
   }
 
   async function toggleTorch() {
+    const t = S.stream && S.stream.getVideoTracks()[0];
+    if (!t) return;
+    const want = !S.torch;
     try {
-      const t = S.stream.getVideoTracks()[0];
-      S.torch = !S.torch;
-      await t.applyConstraints({ advanced: [{ torch: S.torch }] });
-    } catch (e) {}
+      await t.applyConstraints({ advanced: [{ torch: want }] });
+      const st = t.getSettings ? t.getSettings() : {};
+      if (st.torch !== undefined && st.torch !== want) throw new Error('refusé');
+      S.torch = want;
+      $('torch').classList.toggle('on', want);
+    } catch (e) {
+      toast('Ce téléphone ne permet pas d\'allumer le flash depuis le navigateur.', true);
+    }
   }
 
   function goSearch() {
