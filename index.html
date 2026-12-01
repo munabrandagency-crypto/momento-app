@@ -29,6 +29,9 @@
         <h1 id="evtName">Momento</h1>
         <div class="date" id="evtDate"></div>
       </div>
+      <button class="icon-btn glass" id="btnList" title="Liste des invités" aria-label="Liste des invités">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11"/><path d="M9 12h11"/><path d="M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
+      </button>
       <button class="icon-btn glass" id="btnSync" title="Synchroniser" aria-label="Synchroniser">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16"/><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></svg>
       </button>
@@ -58,9 +61,29 @@
         <span id="devName">—</span>
       </button>
       <span class="net"><span class="dot" id="netDot"></span><span id="netTxt">En ligne</span></span>
-      <span class="count" id="count">0 / 0</span>
+      <button class="count" id="count" title="Voir la liste des invités">0 / 0</button>
     </footer>
   </main>
+
+  <!-- Liste des invités -->
+  <section id="list" hidden>
+    <header class="top">
+      <button class="icon-btn glass" id="listClose" aria-label="Retour">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="titles"><h1>Liste des invités</h1></div>
+    </header>
+    <div class="tabs glass" role="tablist">
+      <button class="tab" data-f="all" role="tab">Tous<b id="nAll">0</b></button>
+      <button class="tab" data-f="in" role="tab">Arrivés<b id="nIn">0</b></button>
+      <button class="tab" data-f="out" role="tab">En attente<b id="nOut">0</b></button>
+    </div>
+    <label class="search glass small">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="lq" type="search" placeholder="Filtrer par nom, table, numéro…" autocomplete="off" autocorrect="off" spellcheck="false">
+    </label>
+    <div class="results" id="listBox"></div>
+  </section>
 
   <!-- Scanner -->
   <section id="scanner" hidden>

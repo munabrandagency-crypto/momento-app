@@ -170,11 +170,64 @@
     $('netDot').classList.toggle('off', !on);
     $('netTxt').textContent = (on ? 'En ligne' : 'Hors ligne') + (S.queue.length ? ' · ' + S.queue.length + ' en attente' : '');
     $('devName').textContent = S.device || 'Nommer cet appareil';
+    if (S.view === 'list') renderList();
+  }
+
+  /* ===================== Liste des invités ===================== */
+  function openList(filter) {
+    S.view = 'list';
+    if (filter) S.listFilter = filter;
+    $('home').hidden = true;
+    $('list').hidden = false;
+    renderList();
+  }
+
+  function closeList() {
+    $('list').hidden = true;
+    $('lq').value = '';
+    showHome();
+  }
+
+  function renderList() {
+    const f = S.listFilter || 'all';
+    const inList = S.guests.filter(function (g) { return g.present; });
+    $('nAll').textContent = S.guests.length;
+    $('nIn').textContent = inList.length;
+    $('nOut').textContent = S.guests.length - inList.length;
+    document.querySelectorAll('#list .tab').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.f === f);
+      b.setAttribute('aria-selected', b.dataset.f === f);
+    });
+
+    let rows = f === 'in' ? inList : f === 'out' ? S.guests.filter(function (g) { return !g.present; }) : S.guests.slice();
+    const q = $('lq').value.trim();
+    if (q) {
+      const keep = new Set(M.search(rows, q, rows.length).map(function (g) { return g.id; }));
+      rows = rows.filter(function (g) { return keep.has(g.id); });
+    }
+    if (f === 'in') rows.sort(function (a, b) { return String(b.time).localeCompare(String(a.time)); }); // derniers arrivés en haut
+    else rows.sort(function (a, b) { return a.id.localeCompare(b.id, 'fr', { numeric: true }); });
+
+    const box = $('listBox');
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty glass">' + (q ? 'Aucun invité ne correspond à « ' + M.esc(q) + ' »'
+        : f === 'in' ? 'Aucun invité arrivé pour le moment' : f === 'out' ? 'Tous les invités sont arrivés' : 'Aucun invité') + '</div>';
+      return;
+    }
+    const MAX = 400;
+    box.innerHTML = rows.slice(0, MAX).map(function (g) {
+      const badge = g.present
+        ? '<span class="badge ok">' + M.esc(String(g.time).slice(0, 5)) + (g.device ? ' · ' + M.esc(g.device) : '') + (g.pending ? ' ⏳' : '') + '</span>'
+        : '<span class="badge wait">À accueillir</span>';
+      return '<button class="res glass" data-id="' + M.esc(g.id) + '"><div class="who"><div class="n">' + M.esc(g.name) +
+        '</div><div class="s">' + M.esc(g.table || '—') + ' · ' + M.esc(g.id) + '</div></div>' + badge + '</button>';
+    }).join('') + (rows.length > MAX ? '<div class="list-more">' + (rows.length - MAX) + ' autres : utilisez le filtre</div>' : '');
   }
 
   function showHome() {
     S.view = 'home';
     $('home').hidden = false;
+    $('list').hidden = true;
     $('scanner').hidden = true;
     $('sheet').hidden = true;
   }
@@ -438,6 +491,16 @@
   $('q').addEventListener('input', renderResults);
   $('qClear').onclick = function (e) { e.preventDefault(); $('q').value = ''; renderResults(); $('q').focus(); };
   $('results').addEventListener('click', function (e) {
+    const b = e.target.closest('.res'); if (b) pickGuest(b.dataset.id);
+  });
+  $('btnList').onclick = function () { openList(); };
+  $('count').onclick = function () { openList(); };
+  $('listClose').onclick = closeList;
+  document.querySelectorAll('#list .tab').forEach(function (b) {
+    b.onclick = function () { S.listFilter = b.dataset.f; renderList(); $('listBox').scrollTop = 0; };
+  });
+  $('lq').addEventListener('input', renderList);
+  $('listBox').addEventListener('click', function (e) {
     const b = e.target.closest('.res'); if (b) pickGuest(b.dataset.id);
   });
   window.addEventListener('online', function () { sync(); });
