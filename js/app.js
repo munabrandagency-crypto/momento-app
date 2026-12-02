@@ -353,7 +353,7 @@
     $('camError').hidden = true;
     try {
       if (!S.stream) {
-        S.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        S.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       }
       const v = $('video');
       v.srcObject = S.stream;
@@ -361,6 +361,10 @@
       const track = S.stream.getVideoTracks()[0];
       const caps = track.getCapabilities ? track.getCapabilities() : {};
       $('torch').hidden = !caps.torch;
+      // Mise au point continue quand le téléphone le permet (sinon on ne change rien)
+      if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) {
+        track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
+      }
       if (!S.detector && 'BarcodeDetector' in window) {
         try {
           const f = await window.BarcodeDetector.getSupportedFormats();
@@ -407,18 +411,56 @@
           const codes = await S.detector.detect(v);
           if (codes.length) text = codes[0].rawValue;
         } else if (window.jsQR) {
-          const scale = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
-          const w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
-          canvas.width = w; canvas.height = h;
-          ctx.drawImage(v, 0, 0, w, h);
-          const r = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
-          if (r && r.data) text = r.data;
+          text = decodeJsQR(v);
         }
         if (text && S.scanning) await onCode(text);
       } catch (e) {}
       S.busy = false;
     }
-    if (S.scanning) setTimeout(loop, S.detector ? 60 : 90);
+    if (S.scanning) setTimeout(loop, S.detector ? 60 : 30);
+  }
+
+  /*
+   * Lecture avec jsQR (iPhone et navigateurs sans lecteur intégré).
+   * On alterne quatre analyses d'une image à l'autre :
+   *  1. la zone du cadre en pleine résolution (QR petit ou éloigné),
+   *  2. la même zone réduite de moitié (QR flou : la réduction l'adoucit),
+   *  3. le centre du cadre agrandi deux fois (QR très petit),
+   *  4. l'image entière (QR hors du cadre ou très proche), couleurs inversées tentées aussi.
+   */
+  function frameRect(v) {
+    const vw = v.videoWidth, vh = v.videoHeight;
+    const vr = v.getBoundingClientRect(), fr = $('scanner').querySelector('.frame').getBoundingClientRect();
+    if (!vr.width || !fr.width) return { x: 0, y: 0, w: vw, h: vh };
+    const k = Math.max(vr.width / vw, vr.height / vh);          // object-fit: cover
+    const ox = (vr.width - vw * k) / 2, oy = (vr.height - vh * k) / 2;
+    const m = fr.width * 0.2;                                     // marge autour du cadre
+    let x = (fr.left - vr.left - ox - m) / k, y = (fr.top - vr.top - oy - m) / k;
+    let w = (fr.width + 2 * m) / k, h = (fr.height + 2 * m) / k;
+    x = Math.max(0, x); y = Math.max(0, y);
+    w = Math.min(vw - x, w); h = Math.min(vh - y, h);
+    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+  }
+
+  function readArea(v, sx, sy, sw, sh, maxSide, inversion) {
+    const scale = maxSide / Math.max(sw, sh);
+    const w = Math.max(1, Math.round(sw * scale)), h = Math.max(1, Math.round(sh * scale));
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    ctx.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
+    const r = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: inversion });
+    return r && r.data ? r.data : null;
+  }
+
+  function decodeJsQR(v) {
+    S.pass = ((S.pass || 0) + 1) % 4;
+    if (S.pass === 3) return readArea(v, 0, 0, v.videoWidth, v.videoHeight, Math.min(960, Math.max(v.videoWidth, v.videoHeight)), 'attemptBoth');
+    const f = frameRect(v);
+    if (S.pass === 0) return readArea(v, f.x, f.y, f.w, f.h, Math.min(1000, Math.max(f.w, f.h)), 'dontInvert');
+    if (S.pass === 1) return readArea(v, f.x, f.y, f.w, f.h, Math.round(Math.max(f.w, f.h) / 2), 'dontInvert');
+    // 4. le centre du cadre agrandi deux fois (QR très petit, ex. invitation entière à l'écran)
+    const cx = f.x + f.w / 4, cy = f.y + f.h / 4;
+    return readArea(v, Math.round(cx), Math.round(cy), Math.round(f.w / 2), Math.round(f.h / 2), Math.min(1000, f.w), 'dontInvert');
   }
 
   async function onCode(text) {
