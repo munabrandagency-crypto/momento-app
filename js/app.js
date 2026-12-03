@@ -7,7 +7,7 @@
 
   const S = {
     eventId: '', event: null, guests: [], byId: new Map(), images: {}, queue: [],
-    device: M.ls.get('momento_device', ''), online: navigator.onLine, syncing: false,
+    device: M.cleanText(M.ls.get('momento_device', ''), 30), online: navigator.onLine, syncing: false,
     view: 'home', scanning: false, busy: false, cooldown: { id: '', until: 0 }, stream: null, detector: null, returnTimer: null,
     origin: 'home'
   };
@@ -128,6 +128,10 @@
         if (g) Object.assign(g, { present: true, time: x.time, device: x.device, mode: x.mode, pending: false });
       } else if (x.result === 'unknown') {
         toast('Invité ' + x.id + ' introuvable dans le Google Sheet.', true);
+      } else if (x.result === 'invalid' || x.result === 'nocode') {
+        toast('⚠ Entrée refusée par le serveur pour ' + (g ? g.name : x.id) + ' : ' +
+          (x.result === 'invalid' ? 'code de sécurité incorrect.' : 'cet invité n\'a pas de code secret.'), true);
+        if (g) Object.assign(g, { present: false, time: '', device: '', mode: '', pending: false });
       } else if (g) {
         g.pending = false;
       }
@@ -138,15 +142,53 @@
     refreshCounts();
   }
 
-  function checkinLocal(g, mode) {
-    const item = { ref: M.randomCode(8), id: g.id, time: M.nowTime(), device: S.device || 'Appareil', mode: mode };
-    Object.assign(g, { present: true, time: item.time, device: item.device, mode: mode === 'manuel' ? 'Manuel' : 'Scan', pending: true });
+  /*
+   * Enregistre une entrée.
+   * Avec internet : on demande d'abord au script central (2,5 s au plus). Il est seul à savoir si une
+   * autre entrée vient d'accepter le même QR : c'est lui qui tranche, la fiche verte n'apparaît qu'après.
+   * Sans réponse à temps (pas de réseau, réseau lent) : enregistrement local, envoyé plus tard (comme avant).
+   */
+  const VERIF_MS = 2500;
+  async function admit(g, mode, code) {
+    const item = { ref: M.randomCode(8), id: g.id, time: M.nowTime(), device: S.device || 'Appareil', mode: mode, code: code || '' };
+    if (S.online && navigator.onLine) {
+      showChecking(g);
+      try {
+        const r = await M.api.post({ action: 'checkin', e: S.eventId, items: [item] }, VERIF_MS);
+        const x = r && r.results && r.results[0];
+        setOnline(true);
+        if (x && (x.result === 'ok' || (x.result === 'already' && x.device === item.device && x.time === item.time))) {
+          Object.assign(g, { present: true, time: x.time, device: x.device, mode: x.mode, pending: false });
+          saveGuests(); refreshCounts();
+          return showCard(g);
+        }
+        if (x && x.result === 'already') {
+          Object.assign(g, { present: true, time: x.time, device: x.device, mode: x.mode, pending: false });
+          saveGuests(); refreshCounts();
+          return showAlert('already', g);
+        }
+        if (x && x.result === 'invalid') return showAlert('invalid', g);
+        if (x && x.result === 'nocode') return showAlert('nocode', g);
+        if (x && x.result === 'unknown') return showAlert('unknown', null, g.id);
+      } catch (e) {
+        // Pas de réponse à temps : enregistrement local ci-dessous. Les scans suivants n'attendent plus
+        // le réseau jusqu'à la prochaine synchronisation réussie (toutes les 8 s).
+        if (!e.server) setOnline(false);
+      }
+    }
+    checkinLocal(g, item);
+    showCard(g);
+  }
+
+  function checkinLocal(g, item) {
+    Object.assign(g, { present: true, time: item.time, device: item.device, mode: item.mode === 'manuel' ? 'Manuel' : 'Scan', pending: true });
     S.queue.push(item);
     M.store.set('queue_' + S.eventId, S.queue);
-    M.store.set('evt_' + S.eventId, { event: S.event, guests: S.guests.map(strip) });
+    saveGuests();
     refreshCounts();
     setTimeout(sync, 10);
   }
+  function saveGuests() { M.store.set('evt_' + S.eventId, { event: S.event, guests: S.guests.map(strip) }); }
   function strip(g) { const c = Object.assign({}, g); delete c._s; return c; }
 
   function setOnline(v) { S.online = v; refreshCounts(); }
@@ -303,6 +345,11 @@
     S.returnTimer = setTimeout(closeSheet, RETOUR);
   }
 
+  function showChecking(g) {
+    openSheet('<div class="card glass">' + cardHeader() + guestBlock(g) +
+      '<div class="meta"><span class="spin"></span> Vérification…</div></div>');
+  }
+
   function showConfirm(g) {
     openSheet('<div class="card glass">' + cardHeader() + guestBlock(g) +
       '<div class="meta">Pas encore enregistré</div>' +
@@ -310,8 +357,7 @@
       '<button class="btn-ghost" id="btnCancel">Annuler</button></div>');
     $('btnMark').onclick = function () {
       if (g.present) return showAlert('already', g);
-      checkinLocal(g, 'manuel');
-      showCard(g);
+      admit(g, 'manuel', '');
     };
     $('btnCancel').onclick = function () { $('sheet').hidden = true; };
   }
@@ -323,6 +369,11 @@
       html = '<div class="card glass alert"><div class="ico">!</div><h2>Déjà scanné</h2>' + guestBlock(g) +
         '<div class="first">Premier passage à <b>' + M.esc(g.time || '?') + '</b><br>par <b>' + who + '</b>' +
         (g.mode ? ' · ' + M.esc(g.mode) : '') + '</div><button class="btn-main" id="btnOk">OK</button></div>';
+    } else if (type === 'nocode') {
+      html = '<div class="card glass alert"><div class="ico">✕</div><h2>Invité sans code secret</h2>' + guestBlock(g) +
+        '<div class="first">Ce mariage exige un code secret, mais cet invité n\'en a pas encore : son QR ne peut pas être accepté.<br>' +
+        'Vérifiez l\'identité de la personne et utilisez la recherche par nom, ou générez les codes dans l\'espace administrateur.</div>' +
+        '<button class="btn-main" id="btnOk">OK</button><button class="btn-ghost" id="btnFind">Rechercher un nom</button></div>';
     } else if (type === 'invalid') {
       html = '<div class="card glass alert"><div class="ico">✕</div><h2>QR code non valide</h2>' +
         '<div class="first">Ce QR code ne porte pas le bon code de sécurité : il peut s\'agir d\'un QR modifié ou d\'une ancienne version.<br>' +
@@ -471,13 +522,13 @@
     S.cooldown = { id: key, until: Date.now() + 4000 };
     const g = S.byId.get(p.id);
     if (!g) return showAlert('unknown', null, text);
-    if (S.event.requireSecret && g.h) {
+    if (S.event.requireSecret) {
+      if (!g.h) return showAlert('nocode', g);                // invité sans code : refusé
       const h = p.code ? await M.sha16(g.id + '.' + p.code) : '';
       if (h !== g.h) return showAlert('invalid', g);
     }
     if (g.present) return showAlert('already', g);
-    checkinLocal(g, 'scan');
-    showCard(g);
+    await admit(g, 'scan', p.code);
   }
 
   async function toggleTorch() {
@@ -531,7 +582,7 @@
     document.body.appendChild(m);
     const inp = $('devInput'); inp.select();
     $('devSave').onclick = function () {
-      const v = inp.value.trim(); if (!v) return;
+      const v = M.cleanText(inp.value, 30); if (!v) return;
       S.device = v; M.ls.set('momento_device', v); refreshCounts(); m.remove();
     };
   }

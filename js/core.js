@@ -52,6 +52,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   };
+  /* Texte rendu inoffensif pour Google Sheets : pas de =, +, -, @ en tête, longueur limitée */
+  M.cleanText = function (v, max) {
+    let s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+    s = s.replace(/^[=+\-@'\s]+/, '');
+    return s.slice(0, max || 30);
+  };
   M.nowTime = function () {
     const d = new Date();
     return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return String(n).padStart(2, '0'); }).join(':');
@@ -189,9 +195,9 @@
       const qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
       return timed(CFG.API_URL + '?' + qs + '&_=' + Date.now(), { cache: 'no-store' });
     },
-    post: function (body) {
-      if (M.isDemo) return Demo.post(body);
-      return timed(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }, 45000);
+    post: function (body, ms) {
+      if (M.isDemo) return Demo.post(body, ms);
+      return timed(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }, ms || 45000);
     }
   };
 
@@ -256,17 +262,26 @@
         logo: e.logo === 'demo' ? demoImage('logo') : (e.logo || ''), background: e.background === 'demo' ? demoImage('background') : (e.background || '') };
       return { ok: true };
     },
-    post: async function (b) {
-      await wait(300);
+    post: async function (b, ms) {
+      const lat = M.demoLatency != null ? M.demoLatency : 300;
+      if (ms && lat > ms) { await wait(ms); throw new Error('Délai dépassé (simulation)'); }
+      await wait(lat);
       if (M.demoOffline) throw new Error('Hors ligne (simulation)');
       const d = demoDb();
       if (b.action === 'checkin') {
         const e = d.events[b.e], rows = d.sheets[e.sheetId];
+        if (b.items.length > 50) throw Object.assign(new Error('Envoi trop volumineux'), { server: true });
         const results = b.items.map(function (it) {
           const r = rows.find(function (x) { return x.id === it.id; });
           if (!r) return { id: it.id, result: 'unknown', ref: it.ref };
+          const mode = it.mode === 'manuel' ? 'Manuel' : 'Scan';
+          if (e.requireSecret && mode === 'Scan') {
+            if (!r.code) return { id: it.id, result: 'nocode', ref: it.ref };
+            if (String(it.code || '').toUpperCase() !== r.code) return { id: it.id, result: 'invalid', ref: it.ref };
+          }
           if (r.status) return { id: it.id, result: 'already', ref: it.ref, time: r.time, device: r.device, mode: r.mode };
-          Object.assign(r, { status: 'Présent', time: it.time, device: it.device, mode: it.mode === 'manuel' ? 'Manuel' : 'Scan' });
+          const tm = /^\d{2}:\d{2}:\d{2}$/.test(it.time) ? it.time : M.nowTime();
+          Object.assign(r, { status: 'Présent', time: tm, device: M.cleanText(it.device, 30) || 'Appareil', mode: mode });
           return { id: it.id, result: 'ok', ref: it.ref, time: r.time, device: r.device, mode: r.mode };
         });
         M.ls.set('momento_demo_db', d);

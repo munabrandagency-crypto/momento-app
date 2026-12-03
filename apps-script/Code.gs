@@ -17,6 +17,11 @@ const MOT_DE_PASSE_ADMIN = 'changez-moi';      // <-- À MODIFIER
 const DOSSIER_IMAGES = 'Momento Scanner - images';
 const TEXTE_PRESENT = 'Présent';
 
+/* Protections contre les abus (voir l'audit de sécurité) */
+const MAX_ELEMENTS_PAR_ENVOI = 50;      // un appareil envoie au plus 50 présences à la fois
+const MAX_REQUETES_PAR_MINUTE = 600;    // par mariage ; 6 appareils en usage normal en font ~60
+const CACHE_LISTE_S = 4;                // la liste des invités est gardée 4 s en mémoire pour absorber les rafales
+
 /* Colonnes reconnues dans le Google Sheet (noms comparés sans accents/majuscules/espaces) */
 const COLONNES = {
   id:     ['idinvitation', 'id', 'idinvite', 'numeroinvitation'],
@@ -38,8 +43,8 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   try {
     switch (p.action) {
-      case 'data':   return json_(getData_(p.e));
-      case 'images': return json_(getImages_(p.e));
+      case 'data':   checkRate_(p.e); return json_(getDataCached_(p.e));
+      case 'images': checkRate_(p.e); return json_(getImages_(p.e));
       case 'ping':   return json_({ ok: true, time: new Date().toISOString() });
       default:       return json_({ ok: true, service: 'Momento Scanner' });
     }
@@ -52,7 +57,7 @@ function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents || '{}'); } catch (x) {}
   try {
-    if (body.action === 'checkin') return json_(checkin_(body));
+    if (body.action === 'checkin') { checkRate_(body.e); return json_(checkin_(body)); }
     if (String(body.action || '').indexOf('admin_') === 0) {
       if (!isAdmin_(body.password)) return json_({ ok: false, error: 'Mot de passe incorrect' });
       switch (body.action) {
@@ -78,6 +83,27 @@ function getData_(eventId) {
   return { ok: true, event: publicEvent_(evt), guests: readGuests_(g), serverTime: new Date().toISOString() };
 }
 
+/** Même réponse que getData_, gardée quelques secondes : une rafale de requêtes ne relit pas le Sheet à chaque fois. */
+function getDataCached_(eventId) {
+  const cache = CacheService.getScriptCache();
+  const key = 'data_' + String(eventId).slice(0, 40);
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const d = getData_(eventId);
+  const txt = JSON.stringify(d);
+  if (txt.length < 90000) { try { cache.put(key, txt, CACHE_LISTE_S); } catch (e) {} }
+  return d;
+}
+
+/** Plafond de requêtes par mariage et par minute (le script ne voit pas l'adresse des appareils). */
+function checkRate_(eventId) {
+  const cache = CacheService.getScriptCache();
+  const key = 'rate_' + String(eventId || '').slice(0, 40) + '_' + Math.floor(Date.now() / 60000);
+  const n = Number(cache.get(key) || 0) + 1;
+  cache.put(key, String(n), 120);
+  if (n > MAX_REQUETES_PAR_MINUTE) throw new Error('Trop de requêtes : réessayez dans une minute.');
+}
+
 function getImages_(eventId) {
   const evt = getEvent_(eventId);
   return { ok: true, updatedAt: evt.updatedAt, logo: fileToDataUrl_(evt.logoFileId), background: fileToDataUrl_(evt.bgFileId) };
@@ -89,9 +115,10 @@ function getImages_(eventId) {
  */
 function checkin_(body) {
   const evt = getEvent_(body.e);
-  const items = body.items || [];
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (items.length > MAX_ELEMENTS_PAR_ENVOI) throw new Error('Envoi trop volumineux');
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  lock.waitLock(10000);
   try {
     const g = openGuestSheet_(evt, true);
     const n = g.lastRow - g.headerRow;
@@ -102,32 +129,61 @@ function checkin_(body) {
       const id = normId_(r[g.cols.id - 1]);
       if (id) rowById[id] = i;
     });
+    let wrote = false;
     const results = items.map(function (it) {
-      const id = normId_(it.id);
-      if (!(id in rowById)) return { id: id, result: 'unknown', ref: it.ref };
+      it = it || {};
+      const id = normId_(it.id).slice(0, 60);
+      const ref = cleanText_(it.ref, 20);
+      if (!(id in rowById)) return { id: id, result: 'unknown', ref: ref };
       const i = rowById[id];
       const r = values[i];
+      const mode = it.mode === 'manuel' ? 'Manuel' : 'Scan';
+      // Code secret vérifié aussi par le serveur pour les scans (la recherche manuelle par nom reste possible)
+      if (evt.requireSecret && mode === 'Scan') {
+        const code = g.cols.code ? String(r[g.cols.code - 1]).trim().toUpperCase() : '';
+        if (!code) return { id: id, result: 'nocode', ref: ref };
+        if (String(it.code || '').trim().toUpperCase() !== code) return { id: id, result: 'invalid', ref: ref };
+      }
       if (isPresent_(r[g.cols.status - 1])) {
-        return { id: id, result: 'already', ref: it.ref,
+        return { id: id, result: 'already', ref: ref,
                  time: r[g.cols.time - 1], device: r[g.cols.device - 1], mode: r[g.cols.mode - 1] };
       }
       const row = g.headerRow + 1 + i;
-      const time = String(it.time || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss'));
-      const device = String(it.device || '?').slice(0, 40);
-      const mode = it.mode === 'manuel' ? 'Manuel' : 'Scan';
+      const time = cleanTime_(it.time);
+      const device = cleanText_(it.device, 30) || 'Appareil';
       setText_(g.sheet, row, g.cols.status, TEXTE_PRESENT);
       setText_(g.sheet, row, g.cols.time, time);
       setText_(g.sheet, row, g.cols.device, device);
       setText_(g.sheet, row, g.cols.mode, mode);
       r[g.cols.status - 1] = TEXTE_PRESENT; r[g.cols.time - 1] = time;
       r[g.cols.device - 1] = device;        r[g.cols.mode - 1] = mode;
-      return { id: id, result: 'ok', ref: it.ref, time: time, device: device, mode: mode };
+      wrote = true;
+      return { id: id, result: 'ok', ref: ref, time: time, device: device, mode: mode };
     });
     SpreadsheetApp.flush();
+    if (wrote) { try { CacheService.getScriptCache().remove('data_' + String(evt.id).slice(0, 40)); } catch (e) {} }
     return { ok: true, results: results };
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Texte envoyé par un appareil, rendu inoffensif avant d'être écrit dans le Sheet :
+ * pas de caractères de contrôle, longueur limitée, et jamais de =, +, -, @ en tête
+ * (sinon Google Sheets pourrait l'interpréter comme une formule).
+ */
+function cleanText_(v, max) {
+  let s = String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^[=+\-@'\s]+/, '');
+  return s.slice(0, max || 30);
+}
+
+/** Heure au format HH:MM:SS uniquement ; sinon l'heure du serveur. */
+function cleanTime_(v) {
+  const m = String(v == null ? '' : v).trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
+  if (m) return ('0' + m[1]).slice(-2) + ':' + m[2] + ':' + (m[3] || '00');
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'HH:mm:ss');
 }
 
 function setText_(sheet, row, col, val) {
