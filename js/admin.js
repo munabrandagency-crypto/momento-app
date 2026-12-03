@@ -173,13 +173,18 @@
   /* ---------- Codes secrets ---------- */
   $('btnSecrets').onclick = async function () {
     if (!A.current) return;
-    if (!window.confirm('Générer un code secret pour chaque invité et mettre à jour les liens de la colonne QR_Code ?\n\n' +
-      'Les QR codes changent : à faire AVANT d\'envoyer les invitations. Les invités ayant déjà un code le gardent.')) return;
+    if (!window.confirm('Créer un code secret pour les invités qui n\'en ont pas encore ?\n\n' +
+      '• Les invités qui ont déjà un code le GARDENT : leur QR code ne change pas.\n' +
+      '• Les nouvelles lignes reçoivent un code et leur lien dans la colonne QR_Code.\n\n' +
+      'Pensez à recopier vers le bas les formules des nouvelles lignes (ex. Numero_Table).')) return;
     const b = $('btnSecrets'); b.disabled = true;
     try {
       const r = await call({ action: 'admin_secrets', id: A.current.id });
       form.requireSecret.checked = true;
-      $('secretsInfo').innerHTML = '✓ ' + r.created + ' nouveaux codes créés (' + r.total + ' invités). La colonne QR_Code contient maintenant les nouveaux liens, et l\'option « Exiger le code secret » est activée.';
+      $('secretsInfo').innerHTML = r.created
+        ? '✓ ' + r.created + (r.created > 1 ? ' nouveaux codes créés' : ' nouveau code créé') + ' pour les nouvelles lignes, avec leur lien QR. ' +
+          'Les codes et QR déjà existants n\'ont pas changé. L\'option « Exiger le code secret » est activée.'
+        : '✓ Tous les invités avaient déjà un code : rien n\'a changé.';
     } catch (err) { toast(err.message, true); }
     b.disabled = false;
   };
