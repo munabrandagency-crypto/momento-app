@@ -13,7 +13,7 @@
  *  3. Copiez l'URL /exec dans le fichier config.js de l'application.
  */
 
-const MOT_DE_PASSE_ADMIN = 'changez-moi';      // <-- À MODIFIER
+const MOT_DE_PASSE_ADMIN = '2664';      // <-- À MODIFIER
 const DOSSIER_IMAGES = 'Momento Scanner - images';
 const TEXTE_PRESENT = 'Présent';
 
