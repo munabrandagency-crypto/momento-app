@@ -142,10 +142,16 @@
   }
   /* Table d'un invité : nom (Table_nom, sinon Numero_Table) et numéro (Table_numero, sans zéros inutiles) */
   M.tableInfo = function (g) {
-    const num = String(g.tableNum || '').trim();
-    const name = String(g.tableName || g.table || '').trim();
-    const n = /^\d+$/.test(num) ? String(parseInt(num, 10)) : num;
-    return { name: name, num: n && n !== name ? n : '' };
+    const estNombre = function (v) { return /^\d+$/.test(v); };
+    let name = String(g.tableName || '').trim();
+    let num = String(g.tableNum || '').trim();
+    const t = String(g.table || '').trim();          // colonne Numero_Table : nom OU numéro selon le Sheet
+    if (t) {
+      if (estNombre(t)) { if (!num) num = t; }
+      else if (!name) name = t;
+    }
+    if (estNombre(num)) num = String(parseInt(num, 10));
+    return { name: name, num: num && num !== name ? num : '' };
   };
   M.tableLabel = function (g) {
     const t = M.tableInfo(g);
