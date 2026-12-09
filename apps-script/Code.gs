@@ -26,7 +26,9 @@ const CACHE_LISTE_S = 4;                // la liste des invités est gardée 4 s
 const COLONNES = {
   id:     ['idinvitation', 'id', 'idinvite', 'numeroinvitation'],
   name:   ['nominvite', 'nom', 'invite', 'nomcomplet'],
-  table:  ['numerotable', 'table', 'nomtable'],
+  table:  ['numerotable', 'table'],
+  tableName: ['tablenom', 'nomtable', 'nomdetable'],
+  tableNum:  ['tablenumero', 'numtable', 'numerodetable', 'notable'],
   qr:     ['qrcode', 'qr', 'lienqr'],
   status: ['statutpresence', 'statut', 'presence'],
   time:   ['heurescan', 'heure'],
@@ -212,6 +214,8 @@ function readGuests_(g) {
       id: id,
       name: c.name ? String(r[c.name - 1]).trim() : '',
       table: c.table ? String(r[c.table - 1]).trim() : '',
+      tableName: c.tableName ? String(r[c.tableName - 1]).trim() : '',
+      tableNum: c.tableNum ? String(r[c.tableNum - 1]).trim() : '',
       present: c.status ? isPresent_(r[c.status - 1]) : false,
       time: c.time ? r[c.time - 1] : '',
       device: c.device ? r[c.device - 1] : '',
@@ -305,11 +309,24 @@ function generateSecrets_(eventId) {
   }
 }
 
+// Marge blanche autour du QR (en modules). Sans elle, certains lecteurs (ZXing…)
+// n'arrivent pas à lire un QR posé sur un fond coloré (ex. ePass vert).
+const QR_MARGE_MODULES = 2;
+
 function qrUrl_(existing, data) {
   const enc = encodeURIComponent(data);
   existing = String(existing || '');
+  // Lien qrserver déjà présent : on garde sa taille, on remplace les données et on impose la marge
+  if (/api\.qrserver\.com/.test(existing) || !existing) {
+    const m = existing.match(/[?&]size=(\d+x\d+)/);
+    const size = m ? m[1] : '500x500';
+    return 'https://api.qrserver.com/v1/create-qr-code/?size=' + size + '&data=' + enc +
+      '&qzone=' + QR_MARGE_MODULES + '&margin=0&color=000000&bgcolor=FFFFFF&format=png&.png';
+  }
+  // Autre générateur : on ne change que les données
   if (/[?&]data=/.test(existing)) return existing.replace(/([?&]data=)[^&]*/, '$1' + enc);
-  return 'https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=' + enc + '&format=png&.png';
+  return 'https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=' + enc +
+    '&qzone=' + QR_MARGE_MODULES + '&margin=0&color=000000&bgcolor=FFFFFF&format=png&.png';
 }
 
 function randomCode_(len) {

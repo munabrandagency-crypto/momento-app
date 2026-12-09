@@ -264,7 +264,7 @@
         ? '<span class="badge ok">' + M.esc(String(g.time).slice(0, 5)) + (g.device ? ' · ' + M.esc(g.device) : '') + (g.pending ? ' ⏳' : '') + '</span>'
         : '<span class="badge wait">À accueillir</span>';
       return '<button class="res glass" data-id="' + M.esc(g.id) + '"><div class="who"><div class="n">' + M.esc(g.name) +
-        '</div><div class="s">' + M.esc(g.table || '—') + ' · ' + M.esc(g.id) + '</div></div>' + badge + '</button>';
+        '</div><div class="s">' + M.esc(M.tableLabel(g) || '—') + ' · ' + M.esc(g.id) + '</div></div>' + badge + '</button>';
     }).join('') + (rows.length > MAX ? '<div class="list-more">' + (rows.length - MAX) + ' autres : utilisez le filtre</div>' : '');
   }
 
@@ -298,7 +298,7 @@
     if (!res.length) { box.innerHTML = '<div class="empty glass">Aucun invité trouvé pour « ' + M.esc(q) + ' »</div>'; return; }
     box.innerHTML = res.map(function (g) {
       return '<button class="res glass" data-id="' + M.esc(g.id) + '"><div class="who"><div class="n">' + M.esc(g.name) +
-        '</div><div class="s">' + M.esc(g.table || '—') + ' · ' + M.esc(g.id) + '</div></div>' +
+        '</div><div class="s">' + M.esc(M.tableLabel(g) || '—') + ' · ' + M.esc(g.id) + '</div></div>' +
         (g.present ? '<span class="badge ok">Présent ' + M.esc(String(g.time).slice(0, 5)) + '</span>' : '<span class="badge wait">À accueillir</span>') + '</button>';
     }).join('');
   }
@@ -328,7 +328,15 @@
   function guestBlock(g) {
     return '<div class="inv">Invitation N° <b>' + M.esc(g.id) + '</b></div>' +
       '<div class="name">' + M.esc(g.name) + '</div>' +
-      '<div class="table-box"><small>Table</small><strong>' + M.esc(g.table || '—') + '</strong></div>';
+      tableBox(g);
+  }
+  function tableBox(g) {
+    const t = M.tableInfo(g);
+    if (!t.name && !t.num) return '<div class="table-box"><small>Table</small><strong>—</strong></div>';
+    if (!t.num) return '<div class="table-box"><small>Table</small><strong>' + M.esc(t.name) + '</strong></div>';
+    if (!t.name) return '<div class="table-box"><small>Table N°</small><strong>' + M.esc(t.num) + '</strong></div>';
+    return '<div class="table-box duo"><div class="tb"><small>Table</small><strong>' + M.esc(t.name) + '</strong></div>' +
+      '<div class="tb num"><small>N°</small><strong>' + M.esc(t.num) + '</strong></div></div>';
   }
 
   function showCard(g) {

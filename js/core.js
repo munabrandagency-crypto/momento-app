@@ -140,8 +140,20 @@
     const d = Math.min(dl(q, t), dl(q, t.slice(0, q.length)));
     return d <= allowed ? 0.72 - 0.1 * d : 0;
   }
+  /* Table d'un invité : nom (Table_nom, sinon Numero_Table) et numéro (Table_numero, sans zéros inutiles) */
+  M.tableInfo = function (g) {
+    const num = String(g.tableNum || '').trim();
+    const name = String(g.tableName || g.table || '').trim();
+    const n = /^\d+$/.test(num) ? String(parseInt(num, 10)) : num;
+    return { name: name, num: n && n !== name ? n : '' };
+  };
+  M.tableLabel = function (g) {
+    const t = M.tableInfo(g);
+    return [t.name, t.num ? 'N° ' + t.num : ''].filter(Boolean).join(' · ');
+  };
   M.indexGuest = function (g) {
-    const name = M.norm(g.name), table = M.norm(g.table), id = M.norm(g.id);
+    const name = M.norm(g.name), id = M.norm(g.id);
+    const table = M.norm([g.table, g.tableName, g.tableNum].filter(Boolean).join(' '));
     const digits = (g.id.match(/\d+/g) || []).map(function (x) { return String(parseInt(x, 10)); });
     g._s = {
       tokens: (name + ' ' + table + ' ' + id).split(' ').filter(Boolean),
@@ -223,8 +235,11 @@
         dateColor: '#F3D9B8', accent: '#C9925F', requireSecret: false, logo: 'demo', background: 'demo',
         createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
       };
+      const numeros = {};
       d.sheets.DEMO_SHEET_ID_0000000000 = DEMO_NOMS.map(function (x, i) {
-        return { id: 'FAINV-' + String(i + 1).padStart(3, '0'), name: x[0], table: x[1], status: '', time: '', device: '', mode: '', code: '' };
+        if (!numeros[x[1]]) numeros[x[1]] = String(Object.keys(numeros).length + 1);
+        return { id: 'FAINV-' + String(i + 1).padStart(3, '0'), name: x[0], table: x[1], tableName: x[1], tableNum: numeros[x[1]],
+                 status: '', time: '', device: '', mode: '', code: '' };
       });
       // Deux invités déjà arrivés, pour voir l'alerte "déjà scanné"
       Object.assign(d.sheets.DEMO_SHEET_ID_0000000000[0], { status: 'Présent', time: '17:58:12', device: 'Entrée-1', mode: 'Scan' });
@@ -241,7 +256,7 @@
     const rows = d.sheets[evt.sheetId] || [];
     const out = [];
     for (const r of rows) {
-      out.push({ id: r.id, name: r.name, table: r.table, present: !!r.status, time: r.time, device: r.device, mode: r.mode,
+      out.push({ id: r.id, name: r.name, table: r.table, tableName: r.tableName || '', tableNum: r.tableNum || '', present: !!r.status, time: r.time, device: r.device, mode: r.mode,
                  h: r.code ? await M.sha16(r.id + '.' + r.code) : '' });
     }
     return out;

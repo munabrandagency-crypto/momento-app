@@ -1,6 +1,6 @@
 /* Momento Scanner — service worker : l'application fonctionne sans internet */
 // À CHANGER À CHAQUE MISE À JOUR du site : les téléphones rechargent alors tous les fichiers d'un coup.
-const VERSION = 'momento-v9';
+const VERSION = 'momento-v10';
 const FILES = [
   './',
   'admin.html',
